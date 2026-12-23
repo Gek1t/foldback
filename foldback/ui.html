@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Foldback — 本地优先文件自动整理器</title>
+<style>
+  :root {
+    --bg: #F5F5F3;
+    --surface: #FFFFFF;
+    --surface-subtle: #FAFAF8;
+    --border: #E4E4E2;
+    --border-strong: #D4D4D0;
+    --text: #18181B;
+    --text-muted: #71717A;
+    --text-faint: #A1A1AA;
+    --accent: #0F766E;
+    --accent-hover: #115E59;
+    --accent-soft: #F0FDFA;
+    --accent-border: #99F6E4;
+    --amber: #B45309;
+    --amber-soft: #FFFBEB;
+    --amber-border: #FDE68A;
+    --danger: #B91C1C;
+    --danger-soft: #FEF2F2;
+    --radius: 10px;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    min-height: 100vh;
+  }
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 22px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-mark {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    background: #18181B;
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .brand-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 1px; }
+
+  .nav { margin-top: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .nav-btn {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; border: none; background: transparent; cursor: pointer;
+    padding: 10px 12px; border-radius: 8px; color: var(--text-muted);
+    font-size: 13.5px; font-weight: 600; font-family: inherit;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-btn:hover { background: var(--surface-subtle); color: var(--text); }
+  .nav-btn.active { background: #18181B; color: #FFFFFF; }
+  .nav-left { display: flex; align-items: center; gap: 10px; }
+  .nav-count {
+    font-family: var(--mono); font-size: 11.5px;
+    padding: 1px 7px; border-radius: 99px;
+    background: rgba(113,113,122,0.14); color: inherit;
+  }
+  .nav-btn.active .nav-count { background: rgba(255,255,255,0.2); color: #FFF; }
+
+  .side-foot { display: flex; flex-direction: column; gap: 10px; }
+  .watch-box {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; background: var(--surface-subtle);
+  }
+  .watch-row { display: flex; justify-content: space-between; align-items: center; }
+  .watch-label { font-size: 12.5px; font-weight: 700; }
+  .watch-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.45; }
+  .privacy-pill {
+    font-size: 11.5px; color: var(--accent); background: var(--accent-soft);
+    border: 1px solid var(--accent-border); border-radius: 8px;
+    padding: 8px 10px; font-weight: 600; display: flex; align-items: center; gap: 7px;
+  }
+
+  /* Toggle switch */
+  .switch { position: relative; width: 36px; height: 20px; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #D4D4D8;
+    border-radius: 99px; transition: 0.2s;
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 14px; width: 14px; left: 3px; bottom: 3px;
+    background: #FFF; border-radius: 50%; transition: 0.2s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(16px); }
+
+  /* Main Area */
+  .main { padding: 24px 32px 44px; max-width: 1220px; width: 100%; }
+
+  .topbar {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px;
+    display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  }
+  .dir-group { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .dir-tag {
+    font-size: 12px; font-weight: 700; color: var(--text-muted);
+    white-space: nowrap; background: var(--surface-subtle);
+    border: 1px solid var(--border); padding: 6px 10px; border-radius: 6px;
+  }
+  .dir-input {
+    flex: 1; min-width: 180px; border: 1px solid var(--border); border-radius: 7px;
+    padding: 7px 12px; font-family: var(--mono); font-size: 13px; color: var(--text);
+    background: var(--surface-subtle); outline: none;
+  }
+  .dir-input:focus { border-color: #18181B; background: #FFF; }
+  .btn-row { display: flex; gap: 8px; flex-shrink: 0; }
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    padding: 8px 15px; border-radius: 7px; font-size: 13px; font-weight: 700;
+    cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.12s;
+  }
+  .btn:hover { background: var(--surface-subtle); border-color: #A1A1AA; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #FFF; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-amber { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+  .btn-amber:hover { background: #FEF3C7; }
+  .btn-dark { background: #18181B; border-color: #18181B; color: #FFF; }
+  .btn-dark:hover { background: #27272A; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Toast */
+  .banner {
+    margin-top: 14px; padding: 11px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    display: none; align-items: center; justify-content: space-between;
+  }
+  .banner.show { display: flex; }
+  .banner.ok { background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); }
+  .banner.warn { background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber); }
+  .banner.err { background: var(--danger-soft); border: 1px solid #FECACA; color: var(--danger); }
+
+  /* Metrics strip */
+  .metrics {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px;
+  }
+  .metric-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+  }
+  .m-label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .m-val {
+    font-size: 28px; font-weight: 800; letter-spacing: -0.02em;
+    margin-top: 4px; font-family: var(--mono); color: var(--text);
+  }
+  .m-val.accent { color: var(--accent); }
+  .m-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+  /* Section panel */
+  .panel {
+    margin-top: 16px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .panel-hdr {
+    padding: 13px 18px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface-subtle);
+  }
+  .panel-title { font-size: 13.5px; font-weight: 800; }
+  .panel-meta { font-size: 12px; color: var(--text-muted); font-family: var(--mono); }
+
+  /* Rule breakdown chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+  .chip {
+    font-size: 12px; background: var(--surface-subtle); border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 6px; color: var(--text); font-weight: 600;
+  }
+  .chip strong { font-family: var(--mono); color: var(--accent); margin-left: 5px; }
+
+  /* Diff table */
+  table.diff { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.diff th {
+    text-align: left; padding: 10px 16px; font-size: 11.5px; color: var(--text-muted);
+    font-weight: 700; border-bottom: 1px solid var(--border); background: #FCFCFA;
+  }
+  table.diff td {
+    padding: 10px 16px; border-bottom: 1px solid #F1F1EF; vertical-align: middle;
+  }
+  table.diff tr:last-child td { border-bottom: none; }
+  .mono-path { font-family: var(--mono); font-size: 12.5px; }
+  .src-name { color: var(--text); font-weight: 600; }
+  .dst-path { color: var(--accent); font-weight: 600; }
+  .arrow-col { color: var(--text-faint); text-align: center; width: 32px; font-family: var(--mono); }
+  .rule-pill {
+    display: inline-block; font-size: 11.5px; font-weight: 600;
+    background: #F4F4F5; color: #3F3F46; padding: 2px 8px; border-radius: 5px;
+    white-space: nowrap;
+  }
+  .conflict-badge {
+    display: inline-block; font-size: 11px; font-weight: 700; margin-left: 6px;
+    background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border);
+    padding: 1px 6px; border-radius: 4px;
+  }
+
+  /* Rules View */
+  .rules-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .rule-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .rule-card.disabled { opacity: 0.55; }
+  .rc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .rc-name-wrap { display: flex; align-items: center; gap: 10px; }
+  .prio-tag {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+    background: #F4F4F5; color: var(--text-muted); padding: 2px 7px; border-radius: 5px;
+  }
+  .rc-name { font-size: 15px; font-weight: 800; }
+  .rc-desc { font-size: 12.5px; color: var(--text-muted); }
+  .rc-logic {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    background: var(--surface-subtle); border: 1px solid var(--border);
+    padding: 10px 14px; border-radius: 8px; font-size: 12.5px;
+  }
+  .cond-pill {
+    background: #FFFFFF; border: 1px solid var(--border-strong);
+    padding: 3px 9px; border-radius: 6px; font-family: var(--mono); font-size: 12px;
+  }
+  .tpl-pill {
+    background: var(--accent-soft); border: 1px solid var(--accent-border);
+    color: var(--accent); padding: 3px 10px; border-radius: 6px;
+    font-family: var(--mono); font-size: 12px; font-weight: 700;
+  }
+
+  /* Undo History View */
+  .batch-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .batch-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px;
+  }
+  .bc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .bc-id { font-family: var(--mono); font-size: 13px; font-weight: 800; }
+  .status-pill {
+    font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 99px; margin-left: 8px;
+  }
+  .st-applied { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .st-rolled { background: #F4F4F5; color: var(--text-muted); border: 1px solid var(--border); }
+  .bc-meta { font-size: 12.5px; color: var(--text-muted); margin-top: 6px; display: flex; gap: 18px; flex-wrap: wrap; }
+  .bc-samples {
+    margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 10px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 18px;
+    font-family: var(--mono); font-size: 12px; color: var(--text-muted);
+  }
+  .bc-sample-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .empty { padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13.5px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .skip-list { padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .skip-item {
+    font-size: 12px; font-family: var(--mono); background: #FEF2F2;
+    border: 1px solid #FECACA; color: #991B1B; padding: 4px 10px; border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Left Sidebar -->
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z"/>
+            <path d="M9 14l-2-2 2-2"/><path d="M15 12H7"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Foldback</div>
+          <div class="brand-sub">v0.1 · Local-First Organizer</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="dryrun" onclick="switchTab('dryrun')">
+          <span class="nav-left">预演与整理</span>
+          <span class="nav-count" id="nav-planned">0</span>
+        </button>
+        <button class="nav-btn" data-tab="rules" onclick="switchTab('rules')">
+          <span class="nav-left">规则编排</span>
+          <span class="nav-count" id="nav-rules">0</span>
+        </button>
+        <button class="nav-btn" data-tab="history" onclick="switchTab('history')">
+          <span class="nav-left">后悔药时间线</span>
+          <span class="nav-count" id="nav-batches">0</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="side-foot">
+      <div class="watch-box">
+        <div class="watch-row">
+          <span class="watch-label">后台静默监听</span>
+          <label class="switch">
+            <input type="checkbox" id="watch-toggle" onchange="toggleWatch()" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="watch-desc">开启后每 5 秒低开销轮询一次，新文件落地自动归档，仍支持一键撤回。</div>
+      </div>
+      <div class="privacy-pill">
+        <span>●</span>
+        <span>100% 本地运行 · 零联网 · 永不静默删文件</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+    <div class="topbar">
+      <div class="dir-group">
+        <span class="dir-tag">目标目录</span>
+        <input type="text" class="dir-input" id="watch-dir-input" placeholder="输入需要整理的本地目录路径..." />
+      </div>
+      <div class="btn-row">
+        <button class="btn" onclick="saveDirAndScan()">预演扫描 (Dry-Run)</button>
+        <button class="btn btn-primary" id="btn-apply" onclick="applyNow()">执行安全整理</button>
+      </div>
+    </div>
+
+    <div class="banner" id="banner">
+      <span id="banner-text"></span>
+      <button class="btn" style="padding:4px 10px;font-size:12px;" onclick="hideBanner()">关闭</button>
+    </div>
+
+    <!-- TAB 1: DRY RUN -->
+    <section class="view active" id="view-dryrun">
+      <div class="metrics">
+        <div class="metric-card">
+          <div class="m-label">根目录散落文件</div>
+          <div class="m-val" id="m-total">0</div>
+          <div class="m-sub">仅扫描顶层，不干扰已有子目录</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">命中规则 · 待归档</div>
+          <div class="m-val accent" id="m-planned">0</div>
+          <div class="m-sub" id="m-ratio">根目录清爽度预计提升 0%</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">安全保护 · 跳过</div>
+          <div class="m-val" id="m-skipped">0</div>
+          <div class="m-sub">自动避开下载中与 Office 锁文件</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">Dry-Run 扫描耗时</div>
+          <div class="m-val" id="m-ms">0 ms</div>
+          <div class="m-sub" id="m-size">预计迁移体积 0 MB</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-hdr">
+          <span class="panel-title">预演迁移清单（尚未改动磁盘上任何 1 字节）</span>
+          <span class="panel-meta" id="diff-meta">0 项待执行</span>
+        </div>
+        <div class="chips" id="rule-chips"></div>
+        <div style="overflow-x:auto;">
+          <table class="diff">
+            <thead>
+              <tr>
+                <th>原文件名</th>
+                <th class="arrow-col"></th>
+                <th>归档目标路径</th>
+                <th>命中规则</th>
+                <th style="text-align:right;">体积</th>
+              </tr>
+            </thead>
+            <tbody id="diff-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" id="skip-panel" style="display:none;">
+        <div class="panel-hdr">
+          <span class="panel-title">安全跳过列表（下载中 / 临时锁定 / 未命中规则）</span>
+          <span class="panel-meta" id="skip-meta"></span>
+        </div>
+        <div class="skip-list" id="skip-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: RULES -->
+    <section class="view" id="view-rules">
+      <div class="panel" style="margin-top:18px;">
+        <div class="panel-hdr">
+          <span class="panel-title">类 Hazel 组合条件规则引擎（按优先级从上到下依次匹配，命中即止）</span>
+          <span class="panel-meta">支持变量: {year} {month} {date} {ext_upper} {stem} {name}</span>
+        </div>
+      </div>
+      <div class="rules-list" id="rules-list"></div>
+    </section>
+
+    <!-- TAB 3: HISTORY / UNDO -->
+    <section class="view" id="view-history">
+      <div class="panel" style="margin-top:18px;">
+        <div class="panel-hdr">
+          <span class="panel-title">SQLite WAL 事务审计日志 · 一键「后悔药」回滚</span>
+          <span class="panel-meta">逆序校验文件指纹并还原原位，自动清理本次新建的空目录</span>
+        </div>
+      </div>
+      <div class="batch-list" id="batch-list"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+let appState = null;
+let lastDryRun = null;
+
+function fmtBytes(b) {
+  if (!b) return "0 B";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+  if (b < 1073741824) return (b / 1048576).toFixed(2) + " MB";
+  return (b / 1073741824).toFixed(2) + " GB";
+}
+
+function fmtTime(ts) {
+  if (!ts) return "-";
+  const d = new Date(ts * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function showBanner(msg, type="ok") {
+  const el = document.getElementById("banner");
+  el.className = "banner show " + type;
+  document.getElementById("banner-text").textContent = msg;
+}
+function hideBanner() { document.getElementById("banner").className = "banner"; }
+
+function switchTab(tab) {
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + tab));
+}
+
+async function fetchState() {
+  const res = await fetch("/api/state");
+  appState = await res.json();
+  document.getElementById("watch-dir-input").value = appState.config.watch_dir || "";
+  document.getElementById("watch-toggle").checked = !!appState.config.watch_enabled;
+  document.getElementById("nav-rules").textContent = (appState.config.rules || []).filter(r => r.enabled).length;
+  document.getElementById("nav-batches").textContent = (appState.batches || []).length;
+  renderRules();
+  renderHistory();
+}
+
+async function runDryRun() {
+  const dir = document.getElementById("watch-dir-input").value.trim();
+  const res = await fetch("/api/dry-run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch_dir: dir })
+  });
+  lastDryRun = await res.json();
+  if (!lastDryRun.ok) {
+    showBanner(lastDryRun.error || "扫描失败", "err");
+    return;
+  }
+  renderDryRun();
+}
+
+async function saveDirAndScan() {
+  const dir = document.getElementById("watch-dir-input").value.trim();
+  await fetch("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch_dir: dir })
+  });
+  await fetchState();
+  await runDryRun();
+}
+
+async function toggleWatch() {
+  const enabled = document.getElementById("watch-toggle").checked;
+  await fetch("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watch_enabled: enabled })
+  });
+  showBanner(enabled ? "已开启后台静默监听（每 5 秒轮询一次，所有操作均可一键撤回）。" : "已暂停后台监听。", "ok");
+}
+
+async function toggleRule(ruleId, enabled) {
+  const rules = appState.config.rules.map(r => r.id === ruleId ? { ...r, enabled } : r);
+  await fetch("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rules })
+  });
+  await fetchState();
+  await runDryRun();
+}
+
+async function applyNow() {
+  const dir = document.getElementById("watch-dir-input").value.trim();
+  const btn = document.getElementById("btn-apply");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ watch_dir: dir })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showBanner(data.error || "执行失败", "err");
+    } else if (data.moved === 0) {
+      showBanner("当前目录已经足够整洁，没有可整理的文件。", "warn");
+    } else {
+      showBanner(`整理完成：安全归档 ${data.moved} 个文件（${fmtBytes(data.total_bytes)}），耗时 ${data.duration_ms} ms，事务批次 ${data.batch_id} 已写入 SQLite，随时可撤回。`, "ok");
+    }
+    await fetchState();
+    await runDryRun();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function rollbackBatch(batchId) {
+  const res = await fetch("/api/rollback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ batch_id: batchId })
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    showBanner(data.error || "撤回失败", "err");
+    return;
+  }
+  showBanner(`后悔药生效：已无损还原 ${data.restored}/${data.total} 个文件至原位，自动清理 ${data.pruned_dirs} 个空目录（耗时 ${data.duration_ms} ms）。`, "warn");
+  await fetchState();
+  await runDryRun();
+}
+
+function renderDryRun() {
+  const s = lastDryRun.summary || {};
+  document.getElementById("m-total").textContent = s.total_top_files ?? 0;
+  document.getElementById("m-planned").textContent = s.planned_count ?? 0;
+  document.getElementById("m-skipped").textContent = s.skipped_count ?? 0;
+  document.getElementById("m-ms").textContent = (s.scan_ms ?? 0) + " ms";
+  document.getElementById("m-ratio").textContent = `根目录清爽度预计提升 ${s.clean_ratio_pct ?? 0}%`;
+  document.getElementById("m-size").textContent = `预计迁移体积 ${fmtBytes(s.total_bytes ?? 0)}`;
+  document.getElementById("nav-planned").textContent = s.planned_count ?? 0;
+  document.getElementById("btn-apply").disabled = !(s.planned_count > 0);
+
+  const chipsEl = document.getElementById("rule-chips");
+  const breakdown = s.rule_breakdown || {};
+  const entries = Object.entries(breakdown);
+  chipsEl.innerHTML = entries.length
+    ? entries.map(([name, cnt]) => `<span class="chip">${name}<strong>${cnt}</strong></span>`).join("")
+    : `<span class="chip">暂无命中的待整理文件</span>`;
+
+  const planned = lastDryRun.planned || [];
+  const showMax = 40;
+  document.getElementById("diff-meta").textContent =
+    planned.length > showMax ? `展示前 ${showMax} 项（共 ${planned.length} 项待执行）` : `共 ${planned.length} 项待执行`;
+
+  const tbody = document.getElementById("diff-tbody");
+  if (!planned.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">当前目录根目录已清理干净，或者未命中启用规则。</td></tr>`;
+  } else {
+    tbody.innerHTML = planned.slice(0, showMax).map(op => `
+      <tr>
+        <td class="mono-path src-name">${op.rel_src}</td>
+        <td class="arrow-col">→</td>
+        <td class="mono-path dst-path">${op.rel_dst}${op.conflict_renamed ? '<span class="conflict-badge">防覆盖重命名</span>' : ''}</td>
+        <td><span class="rule-pill">${op.rule_name}</span></td>
+        <td class="mono-path" style="text-align:right;color:var(--text-muted);white-space:nowrap;">${fmtBytes(op.size_bytes)}</td>
+      </tr>
+    `).join("");
+  }
+
+  const skipped = lastDryRun.skipped || [];
+  const skipPanel = document.getElementById("skip-panel");
+  if (skipped.length) {
+    skipPanel.style.display = "block";
+    document.getElementById("skip-meta").textContent = `${skipped.length} 项受保护跳过`;
+    document.getElementById("skip-list").innerHTML = skipped.slice(0, 18).map(sk =>
+      `<span class="skip-item">${sk.name} · ${sk.reason}</span>`
+    ).join("");
+  } else {
+    skipPanel.style.display = "none";
+  }
+}
+
+function fmtCond(c) {
+  const map = {
+    extension: "后缀 ∈",
+    name_regex: "文件名正则 ~",
+    stem_regex: "主名正则 ~",
+    age_days_gt: "未修改天数 >",
+    age_days_lt: "未修改天数 <",
+    size_mb_gt: "体积(MB) >",
+    size_mb_lt: "体积(MB) <"
+  };
+  return `${map[c.field] || c.field} ${c.value}`;
+}
+
+function renderRules() {
+  const rules = (appState.config.rules || []).slice().sort((a,b) => a.priority - b.priority);
+  document.getElementById("rules-list").innerHTML = rules.map(r => `
+    <div class="rule-card ${r.enabled ? '' : 'disabled'}">
+      <div class="rc-top">
+        <div class="rc-name-wrap">
+          <span class="prio-tag">P${r.priority}</span>
+          <span class="rc-name">${r.name}</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="toggleRule('${r.id}', this.checked)" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="rc-desc">${r.description || ''}</div>
+      <div class="rc-logic">
+        <span style="font-weight:700;color:var(--text-muted);">当满足 ${r.match_mode === 'ALL' ? '全部' : '任一'} 条件：</span>
+        ${(r.conditions || []).map(c => `<span class="cond-pill">${fmtCond(c)}</span>`).join("")}
+        <span style="font-weight:800;color:var(--text-muted);">→ 归档至</span>
+        <span class="tpl-pill">${r.target_template}</span>
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderHistory() {
+  const batches = appState.batches || [];
+  const el = document.getElementById("batch-list");
+  if (!batches.length) {
+    el.innerHTML = `<div class="panel"><div class="empty">还没有执行过整理记录。每次执行整理都会在这里生成可一键撤回的 SQLite 事务快照。</div></div>`;
+    return;
+  }
+  el.innerHTML = batches.map(b => {
+    const isApplied = b.status === "APPLIED";
+    return `
+      <div class="batch-card">
+        <div class="bc-head">
+          <div>
+            <span class="bc-id">${b.batch_id}</span>
+            <span class="status-pill ${isApplied ? 'st-applied' : 'st-rolled'}">${isApplied ? '已归档 · 可一键撤回' : '已全部撤回至原位'}</span>
+          </div>
+          ${isApplied
+            ? `<button class="btn btn-amber" onclick="rollbackBatch('${b.batch_id}')">一键撤回此批次（后悔药）</button>`
+            : `<span style="font-size:12px;color:var(--text-muted);">撤回于 ${fmtTime(b.rolled_back_at)}</span>`
+          }
+        </div>
+        <div class="bc-meta">
+          <span>执行时间：${fmtTime(b.created_at)}</span>
+          <span>迁移文件：<strong>${b.total_files}</strong> 个（${fmtBytes(b.total_bytes)}）</span>
+          <span>耗时：${b.duration_ms} ms</span>
+          <span>模式：${b.trigger_mode === 'manual' ? '手动执行' : '后台自动监听'}</span>
+        </div>
+        <div class="bc-samples">
+          ${(b.sample_ops || []).map(s => `<div class="bc-sample-item">${s.src_name} → ${s.dst_rel}</div>`).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+(async function init() {
+  await fetchState();
+  await runDryRun();
+})();
+</script>
+</body>
+</html>
