@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+_bench_sandbox/
+_bench_data/
+_shot_sandbox/
+_shot_data/
+.foldback/
+*.db
+*.db-wal
+*.db-shm
